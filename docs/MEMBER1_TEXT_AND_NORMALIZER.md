@@ -72,7 +72,8 @@ The import is re-runnable. Lines that were already imported are skipped, and IDs
 - 100-row audit sheet: `data/text/audit.csv`.
 - Gender, construct state and scope: 100/100 correct.
 - Natural wording: 93/100; the failures are about meaning, not numbers. That is below the spec's 95/100.
-- The 7 failing rows were fixed (`meta.edited`). Their scores in the sheet were cleared for a fresh review.
+- The 7 failing rows were fixed (`meta.edited`) and reviewed again. The audit now scores 100/100.
+- Caveat: the second review covered only the 7 fixed rows, not a new random sample.
 - `audit-score` fixes Excel's date versions of the size labels ("02-Oct" becomes "2-10") and reports a score per group.
 - Wording change: "מהגרים" was replaced with "שוהים בלתי חוקיים" in 8 rows. Those rows carry `meta.edited`.
 
