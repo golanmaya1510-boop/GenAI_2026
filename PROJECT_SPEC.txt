@@ -1,0 +1,279 @@
+PROJECT SPECIFICATION FOR COLLABORATIVE DEVELOPMENT
+=================================================
+
+Source: Hebrew_Numeric_ASR_Unified_Work_Plan.docx (unified work plan).
+Encoding: UTF-8. This file is suitable for version control.
+
+HOW TO USE WITH CLAUDE OR ANOTHER CODING ASSISTANT
+------------------------------------------------
+Read the project objective, experimental design, execution order, shared
+interfaces, and the section corresponding to your assigned member number.
+Extract that member's responsibilities, required inputs, outputs, constraints,
+dependencies, acceptance tests, and handoff requirements before implementing.
+Also read other member sections where they define a shared interface.
+Do not assume planned work or target metrics are already achieved.
+Keep the shared schema, Number Normalizer API, experiment definitions, and
+evaluation rules consistent. Coordinate changes with the team before changing
+a shared contract. Report blockers and unresolved decisions explicitly.
+
+SECTION INDEX
+-------------
+[SHARED] Project objective, experiments, division of work, execution order,
+         and data/evaluation contract.
+[MEMBER_1] Text, Labels and Number Normalizer.
+[MEMBER_2] Speech and Filtering (including augmentation and E1/E2 sampling).
+[MEMBER_3] Training and Baseline Check.
+[MEMBER_4] Test Set and Scoring.
+[MEMBER_5] Report Writing.
+[FINAL_EVALUATION] Final metrics, success criteria, and limitations.
+
+[SHARED]
+
+
+Targeted Synthetic Speech for Numbers in Small Hebrew ASR Models
+================================================================
+Unified project work plan – five members
+
+Avi Hazan, Eyal Zvi, Or Ben Naim, Maya Golan, Elad Shneor
+
+
+Project objective
+-----------------
+Test whether targeted synthetic Hebrew speech improves recognition of counting numbers in a small streaming ASR model, without materially degrading general word error rate (WER). This is a focused pilot: whole numbers 2–9,999 only, excluding money, dates, times, percentages, phone/ID numbers, ordinals, decimals and fractions. The final evaluation uses real speech, not synthetic audio.
+
+
+Experimental design
+-------------------
+- Model: Original; Training data: Pretrained Zipformer2-66M; no fine-tuning; Purpose: Initial feasibility check and reference
+- Model: E0; Training data: Real ivrit.ai speech only; Purpose: Fine-tuning baseline
+- Model: E1; Training data: Same real pool + validated synthetic speech; Purpose: Test proposed method
+- Model: E2; Training data: Same real pool + random sample of all synthetic clips; Purpose: Test value of audio validation
+
+E1 and E2 must have the same clip count per number-size group, comparable synthetic duration and the same synthetic-to-real ratio (target 0.5). Use identical initialization, training settings and step counts for E0–E2.
+
+
+Division of work
+----------------
+- Member: 1; Owns: Text, Labels and Number Normalizer; Main handoff: Checked text manifest and shared normalizer
+- Member: 2; Owns: Speech and filtering; Main handoff: Validated and unvalidated augmented audio sets
+- Member: 3; Owns: Training and Baseline Check; Main handoff: Pilot decision, checkpoints and test transcripts
+- Member: 4; Owns: Test set and scoring; Main handoff: Frozen real test set, scoring code and results
+- Member: 5 – Elad Shneor; Owns: Report Writing; Main handoff: Integrated report and presentation material
+
+Member 4 joins later and is not on the critical path to model training. Members 1–3 may start immediately; Member 4 can start independently from the public evaluation recordings and agreed schema.
+
+
+Execution order and shared interfaces
+=====================================
+
+Work sequence
+-------------
+- Stage: 1. Agree interfaces; Owner(s): All available members; Dependency / completion: Agree manifest format, number label convention, test isolation and repository structure.
+- Stage: 2. Go/no-go pilot; Owner(s): Member 3; Dependency / completion: Run the original ASR on a small separately selected, manually labeled numeric sample; verify candidate availability and training setup. No full synthetic audio generation before a positive decision.
+- Stage: 3. Text + normalizer; Owner(s): Member 1; Dependency / completion: Develop rules and prompts in parallel with the pilot; release versioned normalizer and checked text.
+- Stage: 4. Synthesize, validate, augment; Owner(s): Member 2; Dependency / completion: After gate passes and text/normalizer are available; deliver E1/E2 manifests.
+- Stage: 5. Fine-tune; Owner(s): Member 3; Dependency / completion: E0 can run after gate and real-data setup; E1/E2 after Member 2 handoff.
+- Stage: Parallel: real test set; Owner(s): Member 4; Dependency / completion: Independently select, label and freeze real clips; write scoring logic against agreed interface. No training dependency.
+- Stage: 6. Score and report; Owner(s): Members 4, 5; Dependency / completion: Member 3 decodes frozen test audio; Member 4 scores outputs; all members send materials to Member 5.
+
+
+Data and evaluation contract
+----------------------------
+- One repository, one shared JSONL schema, one Number Normalizer API and version. Use stable IDs for text, clips, speakers and source recordings.
+- Text rows: id, number, size, style, written, spoken. Audio rows: text_id, audio_path, voice_id, duration, seed, valid, reason, augmentation parameters. Test rows: id, source, recording_id, audio_path, text, numbers, size, checked_by.
+- Number-size groups: 2–10, 11–99, 100–999, 1,000–9,999. Use the same scope across generation, validation and evaluation.
+- Before generating data, agree on number formatting in the actual training transcripts; keep the canonical numeric value independent of its writing style.
+- Reserve the public eval recordings and the pilot sample from training, voice cloning and checkpoint selection; freeze the final evaluation set before scoring. The diagnostic pilot is not used for choosing the final test examples.
+No-go: If numeric errors are too rare to justify the project, reassess number-size coverage and agree whether to continue before generating audio. Do not expand the number categories silently.
+
+
+[MEMBER_1]
+
+Member 1: Text, Labels and Number Normalizer
+============================================
+Owns the intended text and canonical numeric values that every downstream component uses.
+
+
+Component 1 – Text Generator
+----------------------------
+- Use code to select numbers, then an LLM to write natural Hebrew sentences with the chosen number in written and spoken forms. Exactly one counting number per sentence, 5–20 words; 500 accepted sentences per size group (2,000 total).
+- Vary registers: news, WhatsApp, call center and lecture. Written form uses digits without commas; spoken form uses words with the correct gender and construct state. The two sentences must differ only in the number.
+- Check every pair with the shared normalizer against the selected value and enforce scope, format and duplicates. Retry failures up to twice, then log and drop them. Use num2words as an independent verbalization/checking aid.
+{"id":"txt_00347","number":347,"size":"100-999","style":"news",
+ "written":"בכנס השתתפו 347 אנשים",
+ "spoken":"בכנס השתתפו שלוש מאות ארבעים ושבעה אנשים"}
+
+Checks: Audit 100 random accepted sentences for gender, construct form, naturalness and scope; at least 95 must be correct. Otherwise revise the generator and audit again.
+
+
+Component 2 – Shared Number Normalizer
+--------------------------------------
+- Input: Hebrew text. Output: ordered numeric values and normalized text. Support digits, words and mixed forms, masculine/feminine/construct forms, joined Hebrew prefixes, hyphens and common spelling variants.
+- Handle numbers 2–9,999; count אחד/אחת only within a larger number. Exclude non-numeric uses such as באר שבע and יום שני; never guess a value based on the expected label. Start with NeMo Hebrew ITN and add targeted rules for failures.
+- Input example: שלחנו ל-250 אנשים; Expected values: [250]
+- Input example: 3 אלפים תושבים; Expected values: [3000]
+- Input example: ארבע חמש דקות; Expected values: [4, 5]
+- Input example: אף אחד לא הגיע; Expected values: []
+
+Checks: Use independent num2words-generated tests for every value and both genders, edge-case unit tests and 200 manually labeled real transcript sentences (target ≥196 correct).
+
+Deliverables and completion: 2,000 checked rows, audit/drop statistics, reusable versioned normalizer, documented API and tests. Freeze its version before scoring; rescore every model if it changes.
+
+
+[MEMBER_2]
+
+Member 2: Speech and filtering
+==============================
+Owns the entire synthetic audio pipeline, from Member 1’s written/spoken pairs to the two matched training sets. Member 4 is not involved in this handoff.
+
+
+Component 1 – Speech Synthesizer
+--------------------------------
+- Use Phonikud for pronunciation and voxtream2-he as the main zero-shot TTS system. Check installation and licensing; BlueTTS or Phonikud-Piper are backups if needed.
+- Start with 10 reference voices balanced between male and female; only consented volunteers or CC0 recordings, never ivrit.ai speakers or test speakers. Generate two clips in different voices per sentence (about 4,000 clips, 5–6 hours at five seconds per clip). Balance number sizes per voice.
+- Send only spoken text to TTS and retain written text as the label. Save clean 16 kHz mono WAV and voice/model/seed/duration metadata.
+- Check every file opens, format, silence, clipping and plausible duration. Retry broken files once; drop only technically broken files at this stage (keep number errors for E2).
+Checks: Before the full run, listen to 20 test sentences; at least 18 must be understandable with the correct number. Audit 50 random clips after synthesis; at least 95% of planned clips must pass technical checks. Report failures by voice and size.
+
+
+Component 2 – Synthetic Audio Validator
+---------------------------------------
+- Transcribe all technically usable clean clips with ivrit.ai Whisper large-v3-turbo using faster-whisper, with the same settings and no expected-text prompt.
+- Run the shared normalizer on the transcript; valid means exactly one detected number, same numeric value as label, and at most 30% WER on other words (initial threshold; agree before full validation).
+- Keep all clips and assign valid/invalid status and reason. Do not delete or regenerate clips for failing numeric validation, since the unvalidated pool is needed for E2.
+- Label: 347: בכנס השתתפו שלוש מאות ארבעים ושבעה אנשים; Validator output: Valid – same value
+- Label: 347: בכנס השתתפו 349 אנשים; Validator output: Invalid – wrong number
+- Label: 347: בכנס השתתפו אנשים; Validator output: Invalid – missing number
+- Label: 347: 347; Validator output: Invalid – other words missing
+
+Checks: Blind-listen to 50 valid and 50 invalid clips; target at least 48/50 valid clips with correct numbers. Report false rejections and invalid rates by number size, voice and reason. Investigate if invalid rate exceeds 30% before training.
+
+Intermediate handoff: Clean WAVs and manifest with Whisper transcripts, normalized values, non-number WER, status and reason.
+
+
+[MEMBER_2_CONTINUED]
+
+Member 2: Audio augmentation and fair training sets
+===================================================
+
+Component 3 – Audio Augmenter
+-----------------------------
+Apply the same augmentation policy to every technically usable clip, valid and invalid, once. E1 and E2 will be sampled from these same processed versions. Leave real speech unchanged.
+
+- Effect: None; Target share: 30%; Imitates: Clean audio
+- Effect: Background noise (10–25 dB SNR); Target share: 30%; Imitates: Street, café or office
+- Effect: Room echo; Target share: 20%; Imitates: Distance from microphone
+- Effect: Phone quality (300–3,400 Hz + Opus); Target share: 20%; Imitates: Calls and voice notes
+
+- Use audiomentations and FFmpeg as appropriate. No background speech, truncation, speed/pitch changes or clipping. Keep 16 kHz mono WAV and the original number label.
+- Record the effect, parameters, seed and augmented audio path. Check the training recipe for duplicate noise augmentation and coordinate with Member 3.
+- Check every processed file for format and length; report actual effect shares. Repeat Whisper validation on 200 previously valid clips, targeting ≥95% still valid. Blind-listen to 40 clips (10 per effect), targeting ≥38 with understandable numbers. Reduce effects and repeat checks if needed.
+
+Construct E1 and E2
+-------------------
+- Set: E1: validated; Sampling rule: Only clips marked valid by the round-trip check.
+- Set: E2: unvalidated; Sampling rule: Random sample of the full technically usable pool, irrespective of validity; contains a natural mixture of valid and invalid clips.
+
+- Match total clip count and count in each number-size group exactly. Keep total durations as close as possible so effective synthetic exposure is comparable; report actual clip counts, hours, voice and effect distributions and E2 invalid fraction.
+- Use a recorded sampling seed; overlapping E1/E2 clips use the identical augmented WAV and label. E2 is not an invalid-only set.
+- If the pool has too few valid clips in a group, reduce both sets to the same feasible size; do not pad with duplicates or change E1/E2 sampling rules without documenting it.
+Deliverables and completion: E1 and E2 manifests and WAVs ready for training, exact counts by size, duration summaries, validation and augmentation audit results, and reproducible script/settings.
+
+
+Critical dependency
+-------------------
+Member 3 receives both synthetic training sets directly from Member 2. The real evaluation set and scoring script from Member 4 are not required for training.
+
+
+[MEMBER_3]
+
+Member 3: Training and Baseline Check
+=====================================
+
+Component 1 – Early feasibility check (go/no-go)
+------------------------------------------------
+- Before full synthetic audio generation, run the original pretrained ivrit-ai/zipformer2-66m-streaming-he on a small diagnostic sample of public real numeric speech, selected without using model errors. Manually label the true values and compare by value, even when words and digits differ. This can be done without Member 4 or the finished normalizer.
+- Report sample size, wrong/missing numbers, examples, error rate and approximate candidate availability across eval-d1 and eval-whatsapp. Agree with the team what error level justifies proceeding before inspecting pilot outcomes.
+- In parallel, reproduce published general WER (reference 5.1% on eval-d1 and 8.9% on eval-whatsapp), test icefall/k2/lhotse setup and run a 100-step smoke test with checkpoint save/reload. If the SCE machine’s lack of AVX prevents setup, evaluate the Parakeet/NeMo backup; document any model change.
+
+Component 2 – Model Trainer
+---------------------------
+Use the pretrained 66M-parameter streaming Zipformer2 with its icefall recipe. Fine-tune all ASR weights; LLM and TTS are pretrained and not trained. Use the model’s transducer (RNN-T) loss, 80-dimensional filterbank features, SentencePiece vocabulary and consistent decoding settings.
+
+- Prepare the same real ivrit.ai training pool for all runs. Hold out approximately one hour of real development data to choose checkpoints. Test and pilot recordings must not enter training; maintain recording-level separation and consistent number formatting.
+- Fix the learning rate, optimizer/schedule, training steps, batch size and seed before running E0–E2. Start from the model authors’ settings. Train E0 first and investigate unexpected general WER regression before E1/E2.
+- Run: E0; Data: Real only; Initialization: Original pretrained model
+- Run: E1; Data: Real + validated synthetic; Initialization: Original pretrained model
+- Run: E2; Data: Real + unvalidated synthetic; Initialization: Original pretrained model
+
+- E1/E2: use matched sets from Member 2 and target synthetic/real hours ratio 0.5 (e.g. 5 h synthetic per 10 h real), same settings and step count. Do not start E2 from E1 or extend one run based on its test score.
+- Decode the full eval-d1 and eval-whatsapp sets and, once Member 4 hands it over, the frozen numeric test set with the original model and E0–E2. Do not select checkpoints on test results.
+Deliverables and completion: Pilot findings and go/no-go decision, saved configurations, train/dev manifests, checkpoints, logs, and raw transcripts for all four models. Member 4 computes the final comparable metrics.
+
+
+[MEMBER_4]
+
+Member 4: Test set and scoring
+==============================
+Build the real evaluation and scoring infrastructure independently after joining. Start from public evaluation recordings and manually labeled numbers—not Member 2’s synthetic clips or Member 1’s completed normalizer.
+
+
+Component 1 – Real Test Set
+---------------------------
+- Select real recordings from eval-d1 (podcasts) and eval-whatsapp (voice notes), aiming for at least 150 eligible counting-number occurrences. Use transcript search/manual screening, then listen to each clip; record all eligible values in order, even if the source transcript is wrong.
+- Use two independent human annotations; resolve disagreements and save checked_by. Store clip ID, source, recording ID, reference text, ordered values and size group(s). Do not select clips based on model mistakes.
+- Report counts by size (2–10, 11–99, 100–999, 1,000–9,999). If insufficient numbers, report the shortfall; optional volunteer recordings can supplement separately only if speakers are not used for TTS/training.
+- Freeze the test set before comparative evaluation. Check recording-level train/test disjointness and 8-gram overlap with synthetic text once manifests are available. Resolve leakage without looking at predictions.
+{"id":"test_0042","source":"eval-whatsapp","recording_id":"rec_017",
+ "text":"היו שם איזה 40 איש","numbers":[40],"size":"11-99",
+ "audio_path":"test/test_0042.wav","checked_by":["reviewer1","reviewer2"]}
+
+
+Component 2 – Scorer
+--------------------
+- Develop tests and sequence-alignment scoring with made-up normalized values independently. Integrate Member 1’s frozen normalizer when available; use it for both reference and model transcripts. Human labels remain the ground truth.
+- NumER = (number substitutions + number deletions) / number of reference values × 100%. Match values in order using sequence alignment; report inserted/extra numbers separately (not in the NumER numerator).
+- Measure general WER on the full eval-d1 and eval-whatsapp sets using the ivrit.ai WER normalization. Report NumER by size, with sample counts, and paired confidence intervals for E1−E0 and E1−E2 by bootstrapping complete source recordings.
+- Reference: 347 אנשים; Prediction: שלוש מאות ארבעים ושבעה אנשים; NumER errors / extra: 0 / 0
+- Reference: 40 איש; Prediction: 14 איש; NumER errors / extra: 1 / 0
+- Reference: 3, 4 דקות; Prediction: 4 דקות; NumER errors / extra: 1 / 0
+- Reference: 17 תלמידים; Prediction: 17 תלמידים, 5; NumER errors / extra: 0 / 1
+
+Checks: Unit tests: perfect and empty predictions (0% and 100%); self-comparison difference = 0; manually review 30 scored clips. One command produces all comparable metrics.
+
+Deliverables and completion: Frozen labeled set, scoring code/tests, results table, paired intervals and limitations. Needs shared normalizer and model transcripts only for final integration/scoring. Training does not wait for these outputs.
+
+
+[MEMBER_5]
+
+Member 5: Report Writing
+========================
+Elad Shneor coordinates the written report, integrating the technical material and evidence from Members 1–4 rather than owning a training/data dependency.
+
+
+Report handoffs
+---------------
+- From: Member 1; Material supplied to Member 5: Prompt and number scope, text manifest summary, normalizer design and tests, sentence audit/drop rates.
+- From: Member 2; Material supplied to Member 5: TTS configuration, voices/licensing, example clips, validation and augmentation criteria, E1/E2 balance and audit results.
+- From: Member 3; Material supplied to Member 5: Original-model diagnostic results, feasibility decision, training architecture/settings, training logs, checkpoints and decoding details.
+- From: Member 4; Material supplied to Member 5: Test selection/labels, leakage checks, NumER/WER definitions, results and uncertainty, error examples and limitations.
+
+- Start the report outline and background while implementation proceeds. Ask contributors for concise descriptions, exact settings, figures/tables and reproducible file paths; distinguish planned targets from observed results.
+- Assemble abstract, problem and motivation, related work, experimental method, evaluation, results, limitations and conclusions. Ensure E0–E2 definitions and numeric scope stay consistent throughout.
+- Prepare presentation material, including the real-test/scoring section from Member 4. Based on the team’s stated prior discussion, Member 5 can present that section if Member 4 cannot attend; confirm the final presentation arrangement within the team.
+
+[FINAL_EVALUATION]
+
+Final evaluation and interpretation
+-----------------------------------
+- Model: Original; NumER (%): —; Extra #: —; WER d1 (%): —; WER WhatsApp (%): —
+- Model: E0; NumER (%): —; Extra #: —; WER d1 (%): —; WER WhatsApp (%): —
+- Model: E1; NumER (%): —; Extra #: —; WER d1 (%): —; WER WhatsApp (%): —
+- Model: E2; NumER (%): —; Extra #: —; WER d1 (%): —; WER WhatsApp (%): —
+
+Fill only with measured results. Include numeric sample sizes, breakdown by size, and paired confidence intervals for E1−E0 and E1−E2.
+
+- Primary: evidence that E1 improves NumER versus E0 (paired interval below zero) while general WER increases by no more than 0.5 percentage points on each evaluation set. E1 vs E2 tests whether validation helps.
+- If an interval includes zero, report “no clear difference,” not “no effect.” With roughly 150 numbers and one seed per run, the project is a pilot; bootstrap intervals capture test-recording variability, not training-seed variability.
+- Out of current scope: extra number categories, KAN, format-accuracy metric, English pilot, generic-text, voice-count and ratio-sweep experiments, and multiple seeds. Do not claim these were performed.
+Deliverables and completion: Integrated report, checked experimental tables and presentation materials; contributors review their sections for accuracy before submission.
