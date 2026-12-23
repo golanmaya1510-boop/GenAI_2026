@@ -1,0 +1,157 @@
+"""Tests for the Text Generator: sampler, checks, pipeline, audit, schema."""
+
+import csv
+import json
+from collections import Counter
+
+import pytest
+
+from numasr.normalizer import NumberNormalizer
+from numasr.schema import TextRow, read_rows
+from numasr.scope import SIZE_LABELS, size_group
+from numasr.textgen.audit import CRITERIA, make_audit_sheet, score_audit_sheet
+from numasr.textgen.checks import check_pair
+from numasr.textgen.llm import LLMError, TemplateLLM
+from numasr.textgen.pipeline import GenerationConfig, generate
+from numasr.textgen.sampler import Target, take
+
+NORM = NumberNormalizer()
+T347 = Target(347, "100-999", "news", "m")
+
+
+# Sampler -------------------------------------------------------------------- #
+def test_sampler_is_reproducible_and_in_group():
+    a, b = take("11-99", 50, seed=1), take("11-99", 50, seed=1)
+    assert a == b
+    assert all(size_group(t.number) == "11-99" for t in a)
+
+
+def test_sampler_balances_small_group_and_styles():
+    targets = take("2-10", 36, seed=3)
+    assert set(Counter(t.number for t in targets).values()) == {4}   # 9 values x 4
+    assert set(Counter(t.style for t in targets).values()) == {9}    # 4 styles x 9
+
+
+# Checks --------------------------------------------------------------------- #
+def ok(written, spoken, target=T347, seen=None):
+    return check_pair(target, written, spoken, NORM, seen)
+
+
+def test_valid_pair_passes():
+    assert ok("בכנס השתתפו 347 אנשים מכל הארץ",
+              "בכנס השתתפו שלוש מאות ארבעים ושבעה אנשים מכל הארץ") == []
+
+
+def test_prefix_pair_passes():
+    t = Target(250, "100-999", "whatsapp", "m")
+    assert ok("שלחנו את ההזמנה ל-250 אנשים אתמול",
+              "שלחנו את ההזמנה למאתיים וחמישים אנשים אתמול", t) == []
+
+
+@pytest.mark.parametrize("written, spoken, reason", [
+    ("בכנס השתתפו 349 אנשים מכל הארץ",
+     "בכנס השתתפו שלוש מאות ארבעים ותשעה אנשים מכל הארץ", "written_value"),
+    ("בכנס השתתפו 347 אנשים מכל הארץ",
+     "בכנס השתתפו אנשים רבים מכל הארץ", "spoken_value"),
+    ("בכנס השתתפו 347 אנשים מכל הארץ",
+     "בכנס השתתפו 347 אנשים מכל הארץ", "spoken_has_digits"),
+    ("בכנס השתתפו 347 אנשים מכל הארץ",
+     "בכנס השתתפו שלוש מאות ארבעים ושבעה אנשים מכל העולם", "pair_differs"),
+    ("בכנס השתתפו 347 אנשים ו-5 ילדים",
+     "בכנס השתתפו שלוש מאות ארבעים ושבעה אנשים וחמישה ילדים", "written_value"),
+    ("השתתפו 347", "השתתפו שלוש מאות ארבעים ושבעה", "word_count"),
+    ("העלות הייתה 347 שקלים לכל משתתף",
+     "העלות הייתה שלוש מאות ארבעים ושבעה שקלים לכל משתתף", "out_of_scope_context"),
+])
+def test_bad_pairs_are_rejected(written, spoken, reason):
+    assert reason in ok(written, spoken)
+
+
+def test_commas_rejected():
+    t = Target(1250, "1000-9999", "news", "m")
+    reasons = ok("בעצרת השתתפו 1,250 אנשים לפי המשטרה",
+                 "בעצרת השתתפו אלף מאתיים וחמישים אנשים לפי המשטרה", t)
+    assert "written_digits_format" in reasons
+
+
+def test_duplicate_rejected():
+    w, s = "בכנס השתתפו 347 אנשים מכל הארץ", "בכנס השתתפו שלוש מאות ארבעים ושבעה אנשים מכל הארץ"
+    assert "duplicate" in ok(w, s, seen={w})
+
+
+# Pipeline ------------------------------------------------------------------- #
+def test_pipeline_offline_end_to_end(tmp_path):
+    stats = generate(TemplateLLM(seed=0), GenerationConfig(out_dir=tmp_path, per_group=8))
+    rows = read_rows(tmp_path / "text_manifest.jsonl", TextRow)
+    assert len(rows) == 8 * len(SIZE_LABELS)
+    for row in rows:
+        row.validate()
+        assert NORM.extract_values(row.written) == [row.number]
+        assert NORM.extract_values(row.spoken) == [row.number]
+    assert len({r.id for r in rows}) == len(rows)
+    stats_file = json.loads((tmp_path / "stats.json").read_text(encoding="utf-8"))
+    assert set(stats_file["groups"]) == set(SIZE_LABELS)
+    assert all(s.accepted == 8 for s in stats.values())
+
+
+class FlakyLLM:
+    """Fails with a wrong number first, then answers correctly."""
+
+    name = "flaky"
+
+    def __init__(self):
+        self.inner, self.calls = TemplateLLM(seed=1), 0
+
+    def generate(self, target, feedback=None):
+        self.calls += 1
+        if feedback is None:
+            pair = self.inner.generate(target)
+            return {"written": pair["written"], "spoken": "משפט בלי שום מספר בכלל כאן"}
+        return self.inner.generate(target)
+
+
+def test_pipeline_retries_with_feedback(tmp_path):
+    stats = generate(FlakyLLM(), GenerationConfig(out_dir=tmp_path, per_group=3, groups=("11-99",)))
+    assert stats["11-99"].accepted == 3
+    assert stats["11-99"].accepted_after_retry == 3
+    assert stats["11-99"].reasons["spoken_value"] == 3
+
+
+class BrokenLLM:
+    name = "broken"
+
+    def generate(self, target, feedback=None):
+        raise LLMError("always fails")
+
+
+def test_pipeline_drops_after_two_retries(tmp_path):
+    cfg = GenerationConfig(out_dir=tmp_path, per_group=2, groups=("2-10",), max_targets_factor=1)
+    stats = generate(BrokenLLM(), cfg)
+    assert stats["2-10"].dropped == 2 and stats["2-10"].llm_calls == 6   # 1 + 2 retries each
+    drops = (tmp_path / "drops.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(drops) == 2 and len(json.loads(drops[0])["failures"]) == 3
+
+
+def test_resume_appends(tmp_path):
+    generate(TemplateLLM(0), GenerationConfig(out_dir=tmp_path, per_group=2, groups=("11-99",)))
+    generate(TemplateLLM(5), GenerationConfig(out_dir=tmp_path, per_group=4, groups=("11-99",), resume=True))
+    rows = read_rows(tmp_path / "text_manifest.jsonl", TextRow)
+    assert len(rows) == 4 and len({r.id for r in rows}) == 4
+
+
+# Audit ---------------------------------------------------------------------- #
+def test_audit_sheet_roundtrip(tmp_path):
+    generate(TemplateLLM(0), GenerationConfig(out_dir=tmp_path, per_group=5))
+    sheet = tmp_path / "audit.csv"
+    assert make_audit_sheet(tmp_path / "text_manifest.jsonl", sheet, n=20) == 20
+    with sheet.open(encoding="utf-8-sig", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    for i, r in enumerate(rows):
+        for c in CRITERIA:
+            r[c] = "0" if (i == 0 and c == "ok_natural") else "1"
+    with sheet.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    result = score_audit_sheet(sheet)
+    assert result["correct"] == 19 and result["passed"] is True   # 19/20 = 95%

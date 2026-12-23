@@ -1,0 +1,60 @@
+# Member 1 (Maya): Text, Labels and Number Normalizer
+
+## What this part delivers
+
+| Deliverable | Where |
+|---|---|
+| Shared normalizer (versioned, documented, tested) | `numasr/normalizer/`, `docs/NORMALIZER_API.md` |
+| Text generator | `numasr/textgen/` |
+| 2,000 checked rows (500 per size group) | `data/text/text_manifest.jsonl` (after a real run) |
+| Drop log and statistics | `data/text/drops.jsonl`, `data/text/stats.json` |
+| Manual audit (100 rows, at least 95 correct) | `data/text/audit.csv` |
+| Shared scope and schema used by every member | `numasr/scope.py`, `numasr/schema.py` |
+
+## Pipeline
+
+```
+sampler.py          prompts.py + llm.py            checks.py                 pipeline.py
+(code picks    ->   (Claude writes the      ->    (normalizer + num2words  ->  accepted: text_manifest.jsonl
+ number, style,      written/spoken pair)          + format/scope/dup)          failed x3: drops.jsonl
+ gender)                  ^                               |
+                          +---- retry with feedback ------+  (up to 2 retries)
+```
+
+The checks on each pair, in the order they run:
+
+1. **Format.** The written sentence has 5 to 20 words and contains only Hebrew letters and digits, with no niqqud or Latin letters. It has no %, ₪, clock times or decimals, and the digits are written without commas.
+2. **Written value.** The normalizer finds exactly one number in the written sentence, equal to the target.
+3. **Spoken value.** The spoken sentence has no digits, and the normalizer finds exactly one number in it, equal to the target.
+4. **num2words.** The spoken sentence contains an independent verbalization of the number.
+5. **Same sentence.** Both sentences give the same normalized text, so they differ only in the number.
+6. **Context.** The number does not sit next to money, percent, date or time words.
+7. **Duplicates.** The written sentence has not been generated before.
+
+## How to run
+
+```bash
+python -m venv .venv && .venv/Scripts/activate      # Windows; on macOS/Linux: source .venv/bin/activate
+pip install -e ".[llm,dev]"
+pytest                                              # about 20 s, includes a sweep of every value 2-9,999
+
+# Offline demo: no API key needed
+python -m numasr.textgen generate --llm template --per-group 10 --out data/text_demo
+
+# Real run (about 2,000 to 2,500 Claude calls)
+ant auth login            # or set ANTHROPIC_API_KEY
+python -m numasr.textgen generate --llm claude --out data/text
+python -m numasr.textgen generate --llm claude --out data/text --resume    # after an interruption
+
+# Audit
+python -m numasr.textgen audit-sheet data/text/text_manifest.jsonl data/text/audit.csv
+#   fill the ok_* columns with 1 or 0 in Excel, then:
+python -m numasr.textgen audit-score data/text/audit.csv
+```
+
+## Placeholders and open decisions for the team
+
+- **[LLM model]**: the default is `claude-opus-5-5` at low effort. Change it with `--model`. Confirm the budget with the team before the full run.
+- **[Number format in training transcripts]**: the spec requires the team to agree on this (Stage 1). This code writes digits without commas and joins prefixes with a hyphen ("ל-250"). Member 3 must confirm that the ivrit.ai training transcripts use the same convention, or that the convention is mapped consistently.
+- **[200 real labeled sentences]**: put them in `tests/data/real_transcripts_200.jsonl` (`{"text":…, "numbers":[…]}`). The test runs automatically once the file exists.
+- **[NeMo ITN comparison]**: optional. See `docs/NORMALIZER_API.md`.
