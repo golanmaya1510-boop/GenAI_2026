@@ -27,9 +27,13 @@ def make_audit_sheet(manifest: str | Path, out_csv: str | Path, n: int = 100, se
     # utf-8-sig so Excel shows Hebrew correctly.
     with out_csv.open("w", encoding="utf-8-sig", newline="") as fh:
         writer = csv.writer(fh)
-        writer.writerow(["id", "number", "size", "style", "written", "spoken", *CRITERIA, "notes"])
+        # "colloquial" = 1 marks a deliberate everyday number form (e.g. feminine
+        # number with a masculine noun in WhatsApp); judge ok_gender as "natural".
+        writer.writerow(["id", "number", "size", "style", "colloquial", "written", "spoken",
+                         *CRITERIA, "notes"])
         for r in sample:
-            writer.writerow([r["id"], r["number"], r["size"], r["style"],
+            colloquial = int(bool(r.get("meta", {}).get("colloquial")))
+            writer.writerow([r["id"], r["number"], r["size"], r["style"], colloquial,
                              r["written"], r["spoken"], *[""] * len(CRITERIA), ""])
     return len(sample)
 

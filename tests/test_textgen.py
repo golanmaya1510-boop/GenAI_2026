@@ -139,6 +139,85 @@ def test_resume_appends(tmp_path):
     assert len(rows) == 4 and len({r.id for r in rows}) == 4
 
 
+# Importer (hand-written pairs) --------------------------------------------- #
+GOOD = {"number": 347, "style": "news", "gender": "m", "target": "100-999#0", "attempt": 1,
+        "written": "בכנס השתתפו 347 אנשים מכל הארץ",
+        "spoken": "בכנס השתתפו שלוש מאות ארבעים ושבעה אנשים מכל הארץ"}
+WRONG = {"number": 12, "style": "whatsapp", "gender": "f", "target": "11-99#0", "attempt": 1,
+         "written": "נשארו לי עוד 12 דקות ואני אצלך",
+         "spoken": "נשארו לי עוד שלוש עשרה דקות ואני אצלך"}
+
+
+def _write_raw(path, rows):
+    with path.open("a", encoding="utf-8") as fh:
+        for r in rows:
+            fh.write((json.dumps(r, ensure_ascii=False) if isinstance(r, dict) else r) + "\n")
+
+
+def test_importer_accepts_and_rejects(tmp_path):
+    from numasr.textgen.importer import import_raw
+
+    raw = tmp_path / "raw.jsonl"
+    _write_raw(raw, [GOOD, WRONG, {**GOOD, "number": 20000}, "{not json"])
+    res = import_raw(raw, tmp_path / "out")
+    assert (res.accepted, res.rejected) == (1, 3)
+
+    rows = read_rows(tmp_path / "out" / "text_manifest.jsonl", TextRow)
+    assert rows[0].id == "txt_00001" and rows[0].size == "100-999"
+    assert rows[0].meta["llm"] == "claude-code-manual" and rows[0].meta["gender"] == "m"
+    assert {"prompt_version", "normalizer_version"} <= set(rows[0].meta)
+
+    drops = [json.loads(l) for l in (tmp_path / "out" / "drops.jsonl").read_text(encoding="utf-8").splitlines()]
+    reasons = [d["reasons"] for d in drops]
+    assert "spoken_value" in reasons[0]
+    assert reasons[1] == ["out_of_scope_number"] and reasons[2] == ["bad_json"]
+
+    stats = json.loads((tmp_path / "out" / "stats.json").read_text(encoding="utf-8"))
+    assert stats["groups"]["100-999"]["accepted"] == 1
+    assert stats["groups"]["11-99"]["rejected_attempts"] == 1
+
+
+def test_importer_resumes_without_reprocessing(tmp_path):
+    from numasr.textgen.importer import import_raw
+
+    raw, out = tmp_path / "raw.jsonl", tmp_path / "out"
+    _write_raw(raw, [GOOD])
+    import_raw(raw, out)
+    # Second batch appended to the same raw file; also a duplicate sentence.
+    fixed = {**WRONG, "attempt": 2, "colloquial": True,
+             "spoken": "נשארו לי עוד שתים עשרה דקות ואני אצלך"}
+    _write_raw(raw, [fixed, {**GOOD, "target": "100-999#1"}])
+    res = import_raw(raw, out)
+    assert res.skipped_already_imported == 1
+    assert (res.accepted, res.rejected) == (1, 1)                 # duplicate rejected
+    rows = read_rows(out / "text_manifest.jsonl", TextRow)
+    assert [r.id for r in rows] == ["txt_00001", "txt_00002"]
+    assert rows[1].meta["attempt"] == 2 and rows[1].meta["colloquial"] is True
+    stats = json.loads((out / "stats.json").read_text(encoding="utf-8"))
+    assert stats["groups"]["11-99"]["accepted_after_retry"] == 1
+    assert "duplicate" in stats["groups"]["100-999"]["failure_reasons"]
+
+
+def test_importer_counts_dropped_targets(tmp_path):
+    from numasr.textgen.importer import import_raw
+
+    raw = tmp_path / "raw.jsonl"
+    # three distinct failed attempts for the same target -> one dropped target
+    _write_raw(raw, [{**WRONG, "attempt": a, "spoken": WRONG["spoken"] + "!" * a} for a in (1, 2, 3)])
+    import_raw(raw, tmp_path / "out")
+    stats = json.loads((tmp_path / "out" / "stats.json").read_text(encoding="utf-8"))
+    assert stats["groups"]["11-99"]["dropped_targets"] == 1
+
+
+def test_cli_import(tmp_path, capsys):
+    from numasr.textgen.__main__ import main
+
+    raw = tmp_path / "raw.jsonl"
+    _write_raw(raw, [GOOD])
+    assert main(["import", str(raw), "--out", str(tmp_path / "out")]) == 0
+    assert "accepted=1" in capsys.readouterr().out
+
+
 # Audit ---------------------------------------------------------------------- #
 def test_audit_sheet_roundtrip(tmp_path):
     generate(TemplateLLM(0), GenerationConfig(out_dir=tmp_path, per_group=5))

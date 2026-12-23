@@ -52,6 +52,22 @@ python -m numasr.textgen audit-sheet data/text/text_manifest.jsonl data/text/aud
 python -m numasr.textgen audit-score data/text/audit.csv
 ```
 
+## Hand-written dataset (`import`)
+
+The text dataset can also be written outside the code, so no API call is needed. The process:
+
+1. Take the targets from `iter_targets(group, 2026)`.
+2. Write each pair into `data/claude_raw.jsonl`.
+3. Run `python -m numasr.textgen import data/claude_raw.jsonl --out data/text`.
+
+The import is re-runnable. Lines that were already imported are skipped, and IDs continue from the existing manifest.
+
+**Number gender decision (Maya, 2026-12-23):**
+- News, call center and lecture use prescriptively correct gender.
+- WhatsApp may also use the everyday form people actually say. For example, a feminine number with a masculine noun: "מאה ותשע עשרה לייקים".
+- Such rows carry `meta.colloquial = true`, and the audit sheet shows them in a `colloquial` column.
+- To confirm with the team: this goes beyond the spec's "correct gender" wording.
+
 ## Placeholders and open decisions for the team
 
 - **[LLM model]**: the default is `claude-opus-5-5` at low effort. Change it with `--model`. Confirm the budget with the team before the full run.

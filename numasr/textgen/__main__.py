@@ -8,6 +8,9 @@ Examples
   # Real run with Claude (after `ant auth login` or setting ANTHROPIC_API_KEY)
   python -m numasr.textgen generate --llm claude --out data/text
 
+  # Import hand-written pairs (re-runnable; skips lines already imported)
+  python -m numasr.textgen import data/claude_raw.jsonl --out data/text
+
   # Manual audit
   python -m numasr.textgen audit-sheet data/text/text_manifest.jsonl data/text/audit.csv
   python -m numasr.textgen audit-score data/text/audit.csv
@@ -36,6 +39,10 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--seed", type=int, default=2026)
     g.add_argument("--resume", action="store_true", help="continue an interrupted run")
 
+    i = sub.add_parser("import", help="check and import hand-written raw pairs")
+    i.add_argument("raw", type=Path, help="raw JSONL: number, style, gender, written, spoken")
+    i.add_argument("--out", type=Path, default=Path("data/text"))
+
     a = sub.add_parser("audit-sheet", help="sample rows for manual audit")
     a.add_argument("manifest", type=Path)
     a.add_argument("out_csv", type=Path)
@@ -58,6 +65,18 @@ def main(argv: list[str] | None = None) -> int:
         for size, st in stats.items():
             print(f"{size:>10}: accepted={st.accepted} dropped={st.dropped} calls={st.llm_calls}")
         print(f"Output: {args.out.resolve()}")
+    elif args.cmd == "import":
+        from numasr.textgen.importer import import_raw
+
+        res = import_raw(args.raw, args.out)
+        print(f"new lines={res.new_lines} accepted={res.accepted} rejected={res.rejected} "
+              f"(already imported, skipped={res.skipped_already_imported})")
+        for d in res.rejected_examples:
+            print(f"  REJECT {d.get('target', '')} {d.get('number')}: {', '.join(d['reasons'])}")
+        stats = json.loads((args.out / "stats.json").read_text(encoding="utf-8"))
+        for size, g in stats["groups"].items():
+            print(f"{size:>10}: accepted={g['accepted']} rejected_attempts={g['rejected_attempts']} "
+                  f"dropped_targets={g['dropped_targets']}")
     elif args.cmd == "audit-sheet":
         from numasr.textgen.audit import make_audit_sheet
 
