@@ -1,0 +1,6 @@
+# Member 2 (speech and filtering) dependencies, on top of Member 1's package (num2words).
+numpy>=2.0
+scipy>=1.13            # resampling, filters, convolution
+faster-whisper>=1.0    # round-trip validation with ivrit.ai Whisper
+# [placeholder] Phonikud + voxtream2-he: install per their READMEs and check the licenses.
+# FFmpeg (system binary, with libopus) for the phone effect: https://ffmpeg.org
