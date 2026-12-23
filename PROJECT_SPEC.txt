@@ -20,11 +20,11 @@ SECTION INDEX
 -------------
 [SHARED] Project objective, experiments, division of work, execution order,
          and data/evaluation contract.
-[MEMBER_1] Text, Labels and Number Normalizer.
-[MEMBER_2] Speech and Filtering (including augmentation and E1/E2 sampling).
-[MEMBER_3] Training and Baseline Check.
-[MEMBER_4] Test Set and Scoring.
-[MEMBER_5] Report Writing.
+[MEMBER_1 - Maya] Text, Labels and Number Normalizer.
+[MEMBER_2 - Eyal] Speech and Filtering (including augmentation and E1/E2 sampling).
+[MEMBER_3 - Avi] Training and Baseline Check.
+[MEMBER_4 - Or] Test Set and Scoring.
+[MEMBER_5 - Elad] Report Writing.
 [FINAL_EVALUATION] Final metrics, success criteria, and limitations.
 
 [SHARED]
