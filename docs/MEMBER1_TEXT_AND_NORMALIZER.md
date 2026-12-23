@@ -68,6 +68,21 @@ The import is re-runnable. Lines that were already imported are skipped, and IDs
 - Such rows carry `meta.colloquial = true`, and the audit sheet shows them in a `colloquial` column.
 - To confirm with the team: this goes beyond the spec's "correct gender" wording.
 
+**Dataset review results (Maya, 2026-12-23):**
+- 100-row audit sheet: `data/text/audit.csv`.
+- Gender, construct state and scope: 100/100 correct.
+- Natural wording: 93/100; the failures are about meaning, not numbers.
+- Wording change: "מהגרים" was replaced with "שוהים בלתי חוקיים" in 8 rows. Those rows carry `meta.edited`.
+
+**Note for Member 2 (speech): pronouncing 8.**
+- "שמונה" is written the same in both genders but pronounced differently.
+- Feminine is *shmone*, e.g. "שמונה עובדות".
+- Masculine is *shmona*, e.g. "שמונה חיילים".
+- The same applies inside compound numbers, e.g. "עשרים ושמונה".
+- Use the row's `meta.gender` to choose the reading, for example with vowel marks or a pronunciation hint.
+- Exception: rows with `meta.colloquial = true` use the feminine form, so read *shmone* even though the noun is masculine. Check the audio for it during filtering.
+- Without this, TTS may produce the wrong form, and the audio won't match the gender of the text.
+
 ## Placeholders and open decisions for the team
 
 - **[LLM model]**: the default is `claude-opus-5-5` at low effort. Change it with `--model`. Confirm the budget with the team before the full run.
