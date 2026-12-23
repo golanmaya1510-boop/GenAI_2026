@@ -36,7 +36,7 @@ from numasr.scope import MAX_VALUE, MIN_VALUE
 # Bump MAJOR for behaviour changes that alter scores, MINOR for new rules
 # that only fix failures, PATCH for refactors. Every model must be re-scored
 # whenever this changes (spec: "rescore every model if it changes").
-NORMALIZER_VERSION = "1.0.0"
+NORMALIZER_VERSION = "1.1.0"
 
 _MAQAF = "־"                                   # Hebrew hyphen ־
 _NIQQUD = re.compile(r"[֑-ׇ]")            # vowel points / cantillation
@@ -108,8 +108,12 @@ class _Atom:
 # --------------------------------------------------------------------------- #
 # Helpers
 # --------------------------------------------------------------------------- #
+_PREFIX_RE = re.compile(lx.PREFIX_PATTERN)
+
+
 def _is_prefix(s: str) -> bool:
-    return 0 < len(s) <= lx.MAX_PREFIX_LEN and all(c in lx.PREFIX_LETTERS for c in s)
+    """A valid stack of prefix letters in Hebrew order (ו, ש/כש, one of בלכמ, ה)."""
+    return 0 < len(s) <= lx.MAX_PREFIX_LEN and _PREFIX_RE.fullmatch(s) is not None
 
 
 def _bare_candidates(word: str) -> list[str]:

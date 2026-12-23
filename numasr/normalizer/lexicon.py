@@ -21,6 +21,9 @@ from __future__ import annotations
 # (e.g. "ולשלושה" = ו + ל + שלושה). Up to three may stack.
 PREFIX_LETTERS = frozenset("והבכלמש")
 MAX_PREFIX_LEN = 3
+# Prefixes stack only in this order: ו, then ש or כש, then ONE of ב/ל/כ/מ, then ה.
+# Two prepositions never stack, so "לבשתי" (I wore) is not ל + ב + שתי (v1.1.0).
+PREFIX_PATTERN = r"ו?(?:כש|ש)?[בלכמ]?ה?"
 
 UNIT, TEN, TENS, HUNDRED, THOUSAND = "unit", "ten", "tens", "hundred", "thousand"
 MULT100, MULT1000, TEEN_ONLY = "mult100", "mult1000", "teen_only"

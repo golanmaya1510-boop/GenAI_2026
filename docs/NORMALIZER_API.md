@@ -1,4 +1,4 @@
-# Shared Number Normalizer: API contract (v1.0.0)
+# Shared Number Normalizer: API contract (v1.1.0)
 
 Owner: Member 1 (Maya). Users: Member 1 checks text pairs, Member 2 validates synthetic clips, and Member 4 scores NumER.
 
@@ -37,12 +37,13 @@ from numasr.normalizer import normalize, extract_values, NumberNormalizer, NORMA
 | גרים בבאר שבע, ביום שני | [] | (unchanged) |
 | 15% / ₪200 / 10:30 / 2.5 / 050… | [] | (unchanged) |
 | עשרת אלפים איש | [] (out of scope) | 10000 איש |
+| שמלות שעוד לא לבשתי | [] | (unchanged) |
 
 It supports:
 
 - digits, words and mixed forms ("3 אלפים")
 - masculine, feminine and construct forms
-- up to three joined prefixes (ו ה ב כ ל מ ש)
+- up to three joined prefixes (ו ה ב כ ל מ ש), only in Hebrew order: ו, then ש or כש, then one of ב/ל/כ/מ, then ה. So "ובשלושה" and "כשחמישה" are numbers, but "לבשתי" (I wore) is not ל + ב + שתי.
 - hyphens and the Hebrew maqaf
 - niqqud, which is stripped
 - common spelling variants (שלש, ששים, חמשה…)
@@ -63,7 +64,15 @@ Punctuation always separates two numbers.
 
 Freeze the version before scoring. If it changes, re-score **every** model.
 
-## Known limitations (v1.0.0)
+## Changelog
+
+- **1.1.0 (2026-12-23):** prefix letters must stack in Hebrew order (ו, ש/כש, one of ב/ל/כ/מ, ה).
+  - Fixes a false positive: "לבשתי" (I wore) was read as ל + ב + "שתי" = 2.
+  - On the 2,000-row Member 1 dataset, the output is unchanged for all 4,000 sentences.
+  - Re-score any model scored with 1.0.0.
+- **1.0.0:** first version.
+
+## Known limitations (v1.1.0)
 
 - Words that are also numbers can be misread in rare contexts, for example "שמונה" (the verb "was appointed"), "במאה ה-20" (the century) and the name "שני". The 200 real labeled sentences will show how often this happens. File: `tests/data/real_transcripts_200.jsonl`, which is **[to be created]**.
 - The normalizer does not decide whether a number is money, a date or a time when that is written in words. That check belongs to the text generator (`numasr/textgen/checks.py`).

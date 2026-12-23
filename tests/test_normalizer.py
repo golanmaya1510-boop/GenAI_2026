@@ -79,6 +79,23 @@ def test_edge_cases(text, expected):
     assert extract_values(text) == expected
 
 
+# v1.1.0: prefixes stack only in Hebrew order (ו, ש/כש, one of בלכמ, ה) ------- #
+@pytest.mark.parametrize("text, expected", [
+    ("שמלות שעוד לא לבשתי", []),        # לבשתי = "I wore", not ל + ב + שתי
+    ("יש לי 18 שמלות שעוד לא לבשתי", [18]),
+    ("חילקנו לשתי קבוצות", [2]),         # ל + שתי
+    ("עבדנו בשתי משמרות", [2]),          # ב + שתי
+    ("ובשלושה מקרים", [3]),              # ו + ב
+    ("כשחמישה ילדים הגיעו", [5]),        # כש
+    ("וכשחמישה ילדים הגיעו", [5]),       # ו + כש
+    ("מהשלושה שנבחרו", [3]),             # מ + ה
+    ("שבשלושה מקרים", [3]),              # ש + ב
+    ("וב-250 מקומות", [250]),            # hyphenated prefix stack
+])
+def test_prefix_order(text, expected):
+    assert extract_values(text) == expected
+
+
 def test_normalized_text_keeps_prefixes_and_punctuation():
     r = normalize("שלחנו לשלוש מאות ארבעים ושבעה אנשים, ו-2 ילדים.")
     assert r.text == "שלחנו ל-347 אנשים, ו-2 ילדים."
