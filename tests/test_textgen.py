@@ -9,7 +9,8 @@ import pytest
 from numasr.normalizer import NumberNormalizer
 from numasr.schema import TextRow, read_rows
 from numasr.scope import SIZE_LABELS, size_group
-from numasr.textgen.audit import CRITERIA, make_audit_sheet, score_audit_sheet
+from numasr.textgen.audit import (CRITERIA, make_audit_sheet, normalize_size,
+                                  repair_audit_sheet, score_audit_sheet)
 from numasr.textgen.checks import check_pair
 from numasr.textgen.llm import LLMError, TemplateLLM
 from numasr.textgen.pipeline import GenerationConfig, generate
@@ -234,3 +235,25 @@ def test_audit_sheet_roundtrip(tmp_path):
         w.writerows(rows)
     result = score_audit_sheet(sheet)
     assert result["correct"] == 19 and result["passed"] is True   # 19/20 = 95%
+    assert sum(g["audited"] for g in result["per_size"].values()) == 20
+
+
+@pytest.mark.parametrize("excel_value, label", [
+    ("02-Oct", "2-10"), ("Oct-02", "2-10"), ("2-Oct", "2-10"), ("02/10/2026", "2-10"),
+    ("Nov-99", "11-99"), ("99-Nov", "11-99"), ("01/11/1999", "11-99"), ("1999-11-01", "11-99"),
+    ("2-10", "2-10"), ("100-999", "100-999"), ("1000-9999", "1000-9999"), ("weird", "weird"),
+])
+def test_normalize_size_undoes_excel_dates(excel_value, label):
+    assert normalize_size(excel_value) == label
+
+
+def test_repair_audit_sheet(tmp_path):
+    sheet = tmp_path / "audit.csv"
+    with sheet.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["id", "size", "written"])
+        w.writerows([["a", "02-Oct", "x"], ["b", "Nov-99", "y"], ["c", "100-999", "z"]])
+    assert repair_audit_sheet(sheet) == 2
+    with sheet.open(encoding="utf-8-sig", newline="") as fh:
+        assert [r["size"] for r in csv.DictReader(fh)] == ["2-10", "11-99", "100-999"]
+    assert repair_audit_sheet(sheet) == 0

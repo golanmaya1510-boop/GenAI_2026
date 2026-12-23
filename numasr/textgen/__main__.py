@@ -83,8 +83,11 @@ def main(argv: list[str] | None = None) -> int:
         n = make_audit_sheet(args.manifest, args.out_csv, args.n)
         print(f"Wrote {n} rows to {args.out_csv}")
     elif args.cmd == "audit-score":
-        from numasr.textgen.audit import score_audit_sheet
+        from numasr.textgen.audit import repair_audit_sheet, score_audit_sheet
 
+        fixed = repair_audit_sheet(args.csv)  # undo Excel's "2-10" -> "02-Oct"
+        if fixed:
+            print(f"Fixed {fixed} size labels that Excel had turned into dates")
         print(json.dumps(score_audit_sheet(args.csv), ensure_ascii=False, indent=2))
     return 0
 
