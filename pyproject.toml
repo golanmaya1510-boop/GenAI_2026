@@ -1,0 +1,23 @@
+[project]
+name = "numasr"
+version = "0.1.0"
+description = "Targeted synthetic Hebrew speech for numbers in small ASR models (class project)"
+requires-python = ">=3.10"
+dependencies = [
+    "num2words>=0.5.13",   # independent Hebrew verbalization (gender + construct)
+]
+
+[project.optional-dependencies]
+llm = ["anthropic"]        # only needed for real text generation
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["numasr*"]

@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+# Generated data (large; share via [team storage location], not git)
+/data/
+*.wav
